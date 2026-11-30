@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z" fill="#13201E"/></marker></defs>
+<rect width="900" height="360" fill="#fff"/>
+<g font-size="15" fill="#13201E">
+<rect x="20" y="40" width="240" height="210" rx="12" fill="#E7F2F0" stroke="#0F6B5F" stroke-width="2"/>
+<text x="140" y="70" text-anchor="middle" font-weight="bold" font-size="17">PreuvCam (conducteur)</text>
+<text x="140" y="92" text-anchor="middle" fill="#4F5E5B" font-size="13">smartphone Android</text>
+<text x="40" y="125">Caméra : segments vidéo</text><text x="40" y="152">Empreintes SHA-256 chaînées</text><text x="40" y="179">File locale persistante</text><text x="40" y="206">Purge et incidents protégés</text>
+<rect x="330" y="40" width="240" height="210" rx="12" fill="#F4F7F6" stroke="#13201E" stroke-width="2"/>
+<text x="450" y="70" text-anchor="middle" font-weight="bold" font-size="17">Supabase (cloud)</text>
+<text x="450" y="92" text-anchor="middle" fill="#4F5E5B" font-size="13">région Paris</text>
+<text x="350" y="125">Auth : comptes et rôles</text><text x="350" y="152">PostgreSQL + RLS</text><text x="350" y="179">Realtime</text><text x="350" y="206">pg_cron : purge planifiée</text>
+<rect x="640" y="40" width="240" height="210" rx="12" fill="#E7F2F0" stroke="#0F6B5F" stroke-width="2"/>
+<text x="760" y="70" text-anchor="middle" font-weight="bold" font-size="17">PreuvCam Assureur</text>
+<text x="760" y="92" text-anchor="middle" fill="#4F5E5B" font-size="13">application web</text>
+<text x="660" y="125">Suivi en direct</text><text x="660" y="152">Recalcul des empreintes</text><text x="660" y="179">Verdict par segment</text><text x="660" y="206">Alertes (envoi tardif…)</text>
+<line x1="262" y1="140" x2="326" y2="140" stroke="#13201E" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="294" y="128" text-anchor="middle" font-size="12">empreintes</text>
+<line x1="572" y1="140" x2="636" y2="140" stroke="#13201E" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="604" y="128" text-anchor="middle" font-size="12">empreintes</text>
+<path d="M140,252 V310 H760 V256" fill="none" stroke="#B45309" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#a)"/>
+<text x="450" y="302" text-anchor="middle" font-size="13" fill="#B45309">vidéo remise après un sinistre (hors cloud)</text>
+</g></svg>

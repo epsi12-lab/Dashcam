@@ -1,11 +1,11 @@
 {
     "name": "PreuvCam Assureur",
-    "short_name": "PreuvCam",
+    "short_name": "PC Assureur",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0F6B5F",
     "theme_color": "#0F6B5F",
-    "description": "A new Flutter project.",
+    "description": "Vérification de l'authenticité des vidéos de dashcam pour les assureurs",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

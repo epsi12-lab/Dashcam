@@ -24,6 +24,8 @@ Téléphone Android (PreuvCam)          Supabase (cloud, Paris)       Navigateur
 
 Seules les empreintes (quelques centaines d'octets par segment) passent par le réseau. Les vidéos ne quittent le téléphone que lorsque le conducteur les exporte. Le décodeur calcule les empreintes des fichiers reçus dans le navigateur, sans les envoyer nulle part.
 
+![Schéma de la base de données](docs/architecture/schema_bd.png)
+
 ## Organisation du dépôt
 
 | Dossier | Contenu |
@@ -31,14 +33,12 @@ Seules les empreintes (quelques centaines d'octets par segment) passent par le r
 | `packages/dashcam_core` | Code Dart commun : hachage, nommage des segments, règles de vérification |
 | `apps/encoder` | PreuvCam, l'application Android du conducteur (Flutter) |
 | `apps/decoder` | PreuvCam Assureur, l'application web de l'assureur (Flutter Web) |
-| `supabase` | Migrations SQL, données de démonstration, tests pgTAP |
+| `supabase` | Quatre migrations SQL (`supabase/migrations/`, appliquées dans l'ordre de leur horodatage), données de démonstration, tests pgTAP |
 | `tools/demo_segments` | Simulateur qui produit des segments et leurs empreintes sans téléphone |
-| `docs` | Schéma de la base (PlantUML) |
+| `docs` | Schéma de la base, captures d'écran et rapport (voir [docs/README.md](docs/README.md)) |
 | `.github/workflows` | Intégration continue et publication du décodeur |
 
 ## Prérequis
-
-Les versions ci-dessous sont celles utilisées pour le développement. Elles sont figées dans la CI.
 
 | Outil | Version |
 | --- | --- |
@@ -48,11 +48,19 @@ Les versions ci-dessous sont celles utilisées pour le développement. Elles son
 | Android | Un téléphone Android avec le débogage USB activé, et `adb` |
 | Navigateur | Chrome ou Chromium |
 
+Flutter, Dart et la Supabase CLI sont figés à ces versions, en local comme dans la CI. Docker, Android et le navigateur ne le sont pas : les versions récentes conviennent.
+
 Le projet a été développé sous Ubuntu. iOS n'est pas pris en charge (pas de Mac pour compiler).
 
 ## Configuration
 
-Chaque application lit sa configuration au moment de la compilation, dans un fichier `env/<nom>.json` passé avec `--dart-define-from-file`. Ces fichiers sont ignorés par Git : créez-les vous-même.
+Chaque application lit sa configuration au moment de la compilation, dans un fichier `env/<nom>.json` passé avec `--dart-define-from-file`. Le dépôt ne fournit pas de modèle : la règle `apps/*/env/*.json` du `.gitignore` exclut ces fichiers, que vous créez vous-même.
+
+| Variable | Application | Par défaut | Rôle |
+| --- | --- | --- | --- |
+| `SUPABASE_URL` | Les deux | `http://127.0.0.1:54321` (pile locale) | Adresse du projet Supabase |
+| `SUPABASE_KEY` | Les deux | Aucune : l'application s'arrête au démarrage si elle manque | Clé publique (`sb_publishable_...`) |
+| `PROFILE` | PreuvCam | `real` | `demo` réduit la rétention locale à 2 minutes |
 
 PreuvCam (`apps/encoder/env/dev.json`) :
 
@@ -73,9 +81,9 @@ PreuvCam Assureur (`apps/decoder/env/dev.json`) :
 }
 ```
 
-`dev.json` pointe vers la pile locale, `cloud.json` vers le projet Supabase hébergé (même format, avec l'URL et la clé du projet). La clé à utiliser est toujours la clé publique (`sb_publishable_...`). La clé secrète ne doit jamais apparaître dans une application ni dans le dépôt.
+`dev.json` pointe vers la pile locale, `cloud.json` vers le projet Supabase hébergé (même format, avec l'URL et la clé du projet). La clé à utiliser est toujours la clé publique. La clé secrète ne doit jamais apparaître dans une application ni dans le dépôt.
 
-`PROFILE` n'existe que dans PreuvCam. Avec la valeur `demo`, la rétention locale des vidéos passe de 24 heures à 2 minutes, pour que la purge soit visible pendant une démonstration.
+Avec `PROFILE` à `demo`, seule la durée de conservation des vidéos change (2 minutes au lieu de 24 heures), pour que la purge soit visible pendant une démonstration. Le quota de 2 Go et la protection d'un incident (60 secondes avant l'appui, 30 secondes après) restent les mêmes.
 
 ## Installation locale
 
@@ -102,7 +110,9 @@ sb db reset
 | `agent@alpha.test` | Agent | Assur Alpha |
 | `agent@beta.test` | Agent | Assur Beta |
 
-Le mot de passe de démonstration local est défini dans `seed.sql`. Il ne doit jamais être réutilisé dans le cloud. La clé publique locale s'affiche avec `supabase status`.
+Le mot de passe de démonstration local est défini dans `seed.sql`, et le simulateur le reçoit par la variable `DEMO_PASSWORD`. Il ne doit jamais être réutilisé dans le cloud. La clé publique locale s'affiche avec `supabase status`.
+
+`sb stop` arrête la pile en conservant les données.
 
 ### 2. PreuvCam (téléphone)
 
@@ -125,37 +135,47 @@ Ouvrez l'adresse affichée dans le terminal. L'option `web-server` évite un pla
 
 ### 4. Simulateur (facultatif)
 
-Pour tester le décodeur sans téléphone, le simulateur se connecte comme conducteur, enregistre un téléphone neuf et produit un segment toutes les 10 secondes :
+Pour tester le décodeur sans téléphone, le simulateur se connecte comme conducteur, enregistre un téléphone neuf, puis produit des segments factices (1 Mo de données aléatoires chacun) et envoie leurs empreintes au rythme d'un enregistrement réel :
 
 ```bash
 cd tools/demo_segments
-export SUPABASE_URL=http://127.0.0.1:54321
-export SUPABASE_KEY=sb_publishable_...
 export DEMO_EMAIL=conducteur1@alpha.test
 export DEMO_PASSWORD=...
 dart run bin/demo_segments.dart --count 5                        # jeu normal
 dart run bin/demo_segments.dart --count 5 --out demo_late --late  # dernier envoi retardé
 ```
 
+| Option | Par défaut | Rôle |
+| --- | --- | --- |
+| `--count` | | Nombre de segments à produire |
+| `--duration` | 10 | Durée d'un segment, en secondes |
+| `--out` | `demo_videos` | Dossier des fichiers produits |
+| `--late` | désactivée | Retarde l'envoi du dernier segment, pour déclencher l'alerte « Envoi tardif » |
+
+`DEMO_EMAIL` et `DEMO_PASSWORD` sont obligatoires. `SUPABASE_URL` et `SUPABASE_KEY` ont pour valeur par défaut la pile locale et sa clé publique de démonstration : définissez-les pour viser un autre projet. Les dossiers `demo_*` sont ignorés par Git.
+
 ## Tests
 
-| Partie | Commande | Contenu |
-| --- | --- | --- |
-| Code commun | `cd packages/dashcam_core && dart test` | Hachage, nommage, verdicts, période filmée |
-| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | File locale, envoi, rétention, export |
-| PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | Service de vérification |
-| Base | `sb test db` | Contraintes, droits d'accès, purge (pgTAP) |
+| Partie | Commande | Tests | Contenu |
+| --- | --- | --- | --- |
+| Code commun | `cd packages/dashcam_core && dart test` | 40 | Hachage, nommage, verdicts, période filmée |
+| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 36 | File locale, envoi, rétention, export |
+| PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | 9 | Service de vérification |
+| Base | `sb test db` | 28 | Contraintes, droits d'accès, purge (pgTAP) |
 
-Les tests d'intégration des deux applications portent l'étiquette `integration`. Ils nécessitent la pile locale démarrée et se lancent avec `flutter test --tags integration`.
+Chaque application a aussi 6 tests d'intégration, dans `test/integration/`, étiquetés `integration`. Ils nécessitent la pile locale démarrée et se lancent avec `flutter test --tags integration`.
 
 ## Intégration et publication continues
 
-| Workflow | Déclenchement | Rôle |
-| --- | --- | --- |
-| `ci.yml` | Chaque push sur `main` et chaque pull request | Analyse statique stricte et tests : code commun, base (pgTAP), PreuvCam, PreuvCam Assureur |
-| `pages.yml` | Push sur `main` qui touche le décodeur ou le code commun | Construction de PreuvCam Assureur et publication sur GitHub Pages |
+| Workflow | Déclenchement | Jobs | Rôle |
+| --- | --- | --- | --- |
+| `ci.yml` | Chaque push sur `main` et chaque pull request | `core`, `database`, `encoder`, `decoder` | Analyse statique stricte et tests de chaque partie |
+| `pages.yml` | Push sur `main` qui touche le décodeur, le code commun ou `pages.yml`, ou lancement manuel | `build`, `deploy` | Construction de PreuvCam Assureur et publication sur GitHub Pages |
 
-Les versions des outils sont figées, et chaque workflow ne reçoit que les droits dont il a besoin. Pour la publication, l'URL et la clé publique de Supabase sont des variables du dépôt (`Settings`, puis `Secrets and variables`, puis `Actions`, onglet `Variables`), lues par le job de construction.
+Chaque workflow ne reçoit que les droits dont il a besoin. La publication suppose deux réglages du dépôt :
+
+1. Dans `Settings`, puis `Pages`, la source est « GitHub Actions ».
+2. Dans `Settings`, puis `Secrets and variables`, puis `Actions`, onglet `Variables`, les variables `SUPABASE_URL` et `SUPABASE_KEY` contiennent l'URL et la clé publique du projet cloud. Le job `build` les lit.
 
 ## Déploiement dans le cloud
 
@@ -174,19 +194,25 @@ Sans `--remote`, la CLI 3 vise la pile locale.
 3. Créez les comptes : copiez `supabase/seed.sql` dans le SQL Editor du tableau de bord, remplacez le mot de passe de démonstration par un mot de passe propre au cloud, exécutez, puis fermez l'onglet sans l'enregistrer.
 4. Créez `env/cloud.json` dans chaque application, avec l'URL et la clé publique du projet.
 
-### PreuvCam, installable sans ordinateur
+### PreuvCam, APK de production
+
+1. Construisez l'APK, depuis `apps/encoder` :
 
 ```bash
-cd apps/encoder
 flutter build apk --release --dart-define-from-file=env/cloud.json
-adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-La version de production est signée avec la clé de débogage du modèle Flutter : c'est suffisant pour une démonstration, pas pour une publication sur le Play Store. Les mesures de performance doivent être faites avec cette version, nettement plus rapide que le mode debug.
+Le fichier produit est `build/app/outputs/flutter-apk/app-release.apk`. Les fichiers `*.apk` sont ignorés par Git.
+
+2. Installez-le sur le téléphone. Par câble : `adb install -r build/app/outputs/flutter-apk/app-release.apk`. Sans câble : copiez l'APK sur le téléphone (Google Drive, par exemple), ouvrez-le et autorisez l'installation d'applications de cette source.
+
+3. Si une version de débogage est déjà installée, l'installation échoue pour cause de signature différente. Désinstallez-la d'abord avec `adb uninstall fr.uha.dashcam_encoder`. Cela efface aussi les vidéos et la file d'empreintes de cette version.
+
+L'APK est signé avec la clé de débogage du modèle Flutter : c'est suffisant pour une démonstration, pas pour une publication sur le Play Store. Les mesures de performance doivent être faites avec cette version, nettement plus rapide que le mode debug.
 
 ### PreuvCam Assureur, sur GitHub Pages
 
-Le workflow `pages.yml` construit et publie le décodeur automatiquement. Pour une construction manuelle :
+Le décodeur est publié à l'adresse [epsi12-lab.github.io/Dashcam](https://epsi12-lab.github.io/Dashcam/). Le workflow `pages.yml` le construit et le publie automatiquement. Pour une construction manuelle :
 
 ```bash
 cd apps/decoder
@@ -197,13 +223,17 @@ flutter build web --release --base-href /Dashcam/ \
 
 L'option `--base-href` est indispensable, puisque le site est publié dans le sous-dossier `/Dashcam/`. La clé publique est visible dans le code publié, c'est prévu : les données sont protégées par la RLS, pas par le secret de cette clé. Après une nouvelle publication, un navigateur peut garder l'ancienne version en cache : faites un rechargement forcé (Ctrl+Maj+R).
 
+## Documentation
+
+Le dossier `docs/` contient le schéma de la base de données (source PlantUML et image), les captures d'écran des deux applications et le rapport du projet. Son contenu est décrit dans [docs/README.md](docs/README.md).
+
 ## Sécurité
 
 Chaque table a la RLS activée, et les droits sont accordés colonne par colonne. Un conducteur n'insère que ses propres empreintes et ne peut pas fixer l'heure de réception, qui est attribuée par le serveur. Un agent ne voit que les téléphones et les empreintes de sa compagnie, y compris par le canal temps réel. Aucun rôle applicatif ne peut supprimer une empreinte, et le gel d'une empreinte par l'assureur est irréversible. Les empreintes non gelées sont purgées après 30 jours par une tâche `pg_cron`.
 
 ## Limites connues et évolutions
 
-L'enregistrement s'arrête quand PreuvCam passe en arrière-plan : filmer en arrière-plan demanderait un service Android de premier plan. Une capture d'écran ou le volet de notifications ne coupent pas l'enregistrement. Après une courte absence, il reprend seul ; après une longue absence, il faut toucher « Démarrer ». Environ une demi-seconde est perdue entre deux segments. Le débit vidéo est imposé par le profil du constructeur du téléphone, d'où un quota de 2 Go pour les vidéos locales.
+L'enregistrement s'arrête quand PreuvCam passe en arrière-plan : filmer en arrière-plan demanderait un service Android de premier plan. Une capture d'écran ou l'ouverture du volet de notifications ferme le segment en cours, puis l'enregistrement reprend seul. Après une absence de plus de 15 secondes, il faut toucher « Démarrer ». Environ une demi-seconde est perdue entre deux segments. Le débit vidéo est imposé par le profil du constructeur du téléphone, d'où un quota de 2 Go pour les vidéos locales.
 
 Les comptes sont aujourd'hui créés par l'opérateur de la plateforme. L'évolution prévue est la création du compte conducteur par l'agent de sa compagnie, depuis PreuvCam Assureur, au moyen d'une Edge Function qui garde la clé secrète côté serveur.
 

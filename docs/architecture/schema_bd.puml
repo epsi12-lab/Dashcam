@@ -1,0 +1,90 @@
+@startuml schema_bd
+' Schéma de la base de données de PreuvCam (dépôt Dashcam)
+' Source : supabase/migrations/*_init_schema.sql
+' Légende : * = colonne obligatoire (NOT NULL)
+
+hide circle
+hide methods
+skinparam linetype ortho
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam class {
+  BackgroundColor White
+  BorderColor #555555
+  ArrowColor #555555
+}
+
+title Base de données PreuvCam (Supabase / PostgreSQL)
+
+entity "auth.users\n<size:10><i>géré par Supabase Auth</i></size>" as users {
+  * id : uuid <<PK>>
+  --
+  email : text
+}
+
+entity "insurers" as insurers {
+  * id : uuid <<PK>>
+  --
+  * name : text <<unique>>
+  * created_at : timestamptz
+}
+
+entity "profiles" as profiles {
+  * id : uuid <<PK>> <<FK auth.users>>
+  --
+  * role : text
+  * insurer_id : uuid <<FK>>
+  * created_at : timestamptz
+}
+
+entity "devices" as devices {
+  * id : uuid <<PK>>
+  --
+  * owner_id : uuid <<FK>>
+  * created_at : timestamptz
+}
+
+entity "fingerprints" as fingerprints {
+  * id : bigint <<PK>> <<identity>>
+  --
+  * device_id : uuid <<FK>>
+  * seq : integer
+  * segment_hash : text
+  prev_hash : text
+  * started_at : timestamptz
+  * ended_at : timestamptz
+  * received_at : timestamptz
+  * frozen : boolean
+}
+
+users ||--o| profiles : "possède"
+insurers ||--o{ profiles : "emploie / assure"
+profiles ||--o{ devices : "possède"
+devices ||--o{ fingerprints : "produit"
+
+note right of profiles
+  role ∈ {driver, agent}
+  (profiles_role_valid)
+end note
+
+note left of devices
+  id généré par l'application
+  au premier lancement
+end note
+
+note right of fingerprints
+  <b>Contraintes</b>
+  UNIQUE (device_id, seq)
+  segment_hash, prev_hash : SHA-256
+  en hexadécimal minuscule (64 car.)
+  ended_at > started_at
+  prev_hash vide ⇔ seq = 1 (chaînage)
+  ..
+  <b>Valeurs fixées par le serveur</b>
+  id, received_at (now()), frozen (false)
+  ..
+  Aucune suppression en cascade :
+  seule la purge planifiée supprime
+end note
+
+@enduml

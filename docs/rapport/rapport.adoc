@@ -1,0 +1,417 @@
+= PreuvCam : rapport de projet
+Bruce Tumpa Madila
+:revdate: 27 novembre 2026
+:lang: fr
+:doctype: article
+:toc:
+:toclevels: 2
+:toc-title: Sommaire
+:figure-caption: Figure
+:table-caption: Tableau
+:icons: font
+:source-highlighter: highlight.js
+:experimental:
+
+== 1. Introduction
+
+PreuvCam est une dashcam certifiée pour une compagnie d'assurance. Le smartphone du conducteur filme la route et envoie en continu vers le cloud les empreintes cryptographiques de ce qu'il enregistre, jamais la vidéo elle-même. Après un sinistre, le conducteur remet sa vidéo à l'assureur, qui recalcule les empreintes et les compare à celles déposées dans le cloud au moment de l'enregistrement : si elles correspondent, la vidéo est authentique ; sinon, l'altération est détectée et localisée.
+
+Le système comprend deux applications : l'encodeur PreuvCam, sur le téléphone fixé au pare-brise, qui filme, calcule et envoie les empreintes, résiste aux coupures réseau et supprime les vidéos devenues inutiles ; et le décodeur PreuvCam Assureur, dans le navigateur de l'agent, qui vérifie les vidéos remises. N'envoyer que des empreintes répond aux trois objectifs de cloud computing du sujet : peu de données stockées et transmises, une disponibilité en temps réel pour l'assureur, et une référence de confiance indépendante du téléphone.
+
+Le cœur du projet est le cloud (Supabase) et le mécanisme d'empreintes partagé par l'encodeur et le décodeur. Le reste (interface, déploiement, intégration continue) montre que le système peut être mis en service de façon réaliste.
+
+== 2. Spécification
+
+Le conducteur installe PreuvCam, s'y connecte, filme et remet ses vidéos après un sinistre. L'agent d'assurance, rattaché à une compagnie, vérifie les vidéos des conducteurs de sa compagnie. Supabase authentifie les utilisateurs, stocke les empreintes et purge celles qui ont expiré. Plusieurs compagnies partagent le système, chacune ne voyant que ses données.
+
+Cinq cas d'utilisation structurent les exigences : enregistrer un trajet (UC1), transmettre les empreintes (UC2, automatique), protéger et exporter un incident (UC3), vérifier des vidéos et geler les empreintes d'un sinistre (UC4), purger les données expirées (UC5, automatique). Chaque exigence porte un identifiant et la liste des tests qui la vérifient (section 4) : ces tableaux servent de matrice de traçabilité.
+
+=== 2.1 Exigences fonctionnelles
+
+[%autowidth.stretch,options="header"]
+|===
+|ID |Exigence |Tests
+|EF‑E01 |L'encodeur filme en continu avec la caméra arrière. |TA‑01
+|EF‑E02 |La vidéo est enregistrée en segments MP4 de durée D, nommés `<appareil>_<séquence>.mp4`. |TU‑03, TA‑01
+|EF‑E03 |À la fermeture d'un segment, l'encodeur calcule son SHA-256. |TU‑01
+|EF‑E04 |L'empreinte porte l'appareil, le numéro de séquence, le hash du segment précédent et les heures de début et de fin. |TU‑04
+|EF‑E05 |L'empreinte est envoyée au cloud dès qu'elle est calculée. |TI‑09
+|EF‑E06 |Sans réseau, les empreintes attendent dans une file locale et partent dans l'ordre au retour de la connexion. |TI‑10, TA‑02
+|EF‑E07 |Les segments de plus de 24 h sont supprimés du téléphone, ainsi que les plus anciens au-delà d'un quota de 2 Go, sauf les segments protégés. |TU‑08, TA‑07
+|EF‑E08 |Le conducteur exporte les segments d'un incident protégé ou des 5 dernières minutes. |TA‑06
+|EF‑E09 |L'écran affiche l'état de l'enregistrement, du réseau et le nombre d'empreintes en attente. |TA‑01, TA‑02
+|EF‑E10 |Le conducteur protège les segments autour d'un incident contre la suppression automatique. |TU‑08, TA‑06
+|EF‑D01 |L'assureur sélectionne les fichiers remis par le conducteur. |TA‑03
+|EF‑D02 |Le décodeur recalcule le SHA-256 avec le même module que l'encodeur. |TU‑01, TU‑02
+|EF‑D03 |Il retrouve l'empreinte attendue grâce au nom du fichier et la compare au hash recalculé. |TU‑03, TI‑09
+|EF‑D04 |Il vérifie la chaîne : numéros continus et hash précédent cohérent. |TU‑05, TA‑05
+|EF‑D05 |Il vérifie la cohérence entre l'heure du téléphone et l'heure de réception du serveur. |TU‑06, TA‑02
+|EF‑D06 |Il affiche un verdict par segment : authentique, modifié, incohérent ou inconnu. |TU‑07, TA‑03, TA‑04
+|EF‑D07 |L'assureur gèle les empreintes liées à un sinistre. |TI‑07
+|EF‑D08 |L'assureur visionne un segment sans que la vidéo quitte son ordinateur. |TA‑10
+|EF‑A01 |Tout accès exige une authentification ; l'inscription libre est désactivée. |TI‑01
+|EF‑S01 |Les empreintes gelées ne sont jamais purgées. |TI‑08, TA‑07
+|EF‑S02 |Les empreintes non gelées sont purgées après la rétention cloud. |TI‑08, TA‑07
+|===
+
+=== 2.2 Exigences non fonctionnelles
+
+[%autowidth.stretch,options="header"]
+|===
+|ID |Exigence |Vérification
+|ENF‑01 |Toutes les communications passent par HTTPS. |Configuration
+|ENF‑02 |Un appareil n'insère des empreintes que pour lui-même ; personne ne peut les modifier ni les supprimer, hors gel et purge. |TI‑02, TI‑03
+|ENF‑03 |L'heure de réception est fixée par le serveur, jamais par le client. |TI‑04
+|ENF‑04 |Le calcul du hash n'interrompt pas l'enregistrement. |TA‑09
+|ENF‑05 |Aucune empreinte n'est perdue après une coupure réseau ou un redémarrage. |TI‑10, TI‑11
+|ENF‑06 |Aucune vidéo ne quitte le téléphone, sauf export volontaire. |Revue de code, TA‑10
+|ENF‑07 |L'installation est documentée et reproductible par un tiers. |README, CI
+|ENF‑08 |Un conducteur n'accède qu'aux données de ses téléphones. |TI‑06
+|ENF‑09 |Un agent n'accède qu'aux données des conducteurs de sa compagnie. |TI‑06, TA‑08
+|===
+
+=== 2.3 Paramètres et hypothèses
+
+[%autowidth.stretch,options="header"]
+|===
+|Paramètre |Valeur |Raison
+|Durée D d'un segment |10 s |Compromis entre délai d'envoi et nombre de fichiers
+|Rétention locale |24 h et 2 Go |Enregistrement en boucle, comme une dashcam
+|Rétention cloud |30 jours |Couvre le délai de déclaration d'un sinistre, au minimum cinq jours ouvrés (article L113-2 du https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006073984/[Code des assurances]), et limite la conservation (RGPD)
+|Seuil d'envoi tardif |2 × D au-delà du délai médian |Au-delà, le retard doit s'expliquer par une coupure réseau
+|===
+
+On suppose que l'assureur reçoit les fichiers originaux, que l'horloge du téléphone n'est pas fiable (la référence est l'heure du serveur) et qu'un appareil correspond à un véhicule. La file hors ligne ouvre une faille : un fraudeur pourrait couper le réseau, fabriquer une vidéo et envoyer son empreinte plus tard. L'heure de réception fixée par le serveur réduit ce risque, puisque tout envoi anormalement tardif est signalé.
+
+== 3. Conception
+
+=== 3.1 Architecture et choix techniques
+
+La vidéo reste sur le téléphone ; seules les empreintes horodatées partent vers Supabase. Après un sinistre, la vidéo est remise à l'assureur par un canal indépendant, et le décodeur la confronte aux empreintes du cloud.
+
+.Architecture : les flèches pleines transportent les empreintes ; la flèche pointillée est le seul chemin de la vidéo.
+image::../architecture/architecture.png[Architecture,pdfwidth=100%,width=100%,align=center]
+
+[%autowidth.stretch,options="header"]
+|===
+|Besoin |Choix |Justification
+|Deux applications |Flutter (Dart) : Android pour le conducteur, Web pour l'assureur |Un seul langage, et un module d'empreintes commun aux deux côtés
+|Vidéo |Plugin officiel https://pub.dev/packages/camera[camera] |Encodeur matériel du téléphone, segments MP4 courts. FFmpegKit a été écarté : son auteur l'a abandonné début 2025 (https://github.com/arthenica/ffmpeg-kit[annonce])
+|Empreintes |SHA-256, package https://pub.dev/packages/crypto[crypto] de l'équipe Dart |Algorithme standardisé (FIPS 180-4), identique sur Android et dans le navigateur
+|File hors ligne |https://pub.dev/packages/sqflite[sqflite] |Les empreintes survivent à une coupure comme à un redémarrage
+|Cloud |Supabase (PostgreSQL hébergé) |Open source, proposé par le sujet ; API, authentification, temps réel, RLS et tâches planifiées
+|===
+
+=== 3.2 Organisation du dépôt
+
+Le code est réuni dans un seul dépôt, pour que le module commun soit partagé sans duplication :
+
+[source,text]
+----
+Dashcam/
+├── packages/dashcam_core/   # hash, nommage, chaînage, vérification
+├── apps/encoder/            # PreuvCam (Android)
+├── apps/decoder/            # PreuvCam Assureur (Web)
+├── supabase/                # migrations SQL, données de démonstration, tests pgTAP
+├── tools/demo_segments/     # simulateur d'encodeur
+├── docs/                    # schéma de la base, captures, rapport
+└── .github/workflows/       # intégration continue et publication
+----
+
+=== 3.3 Modèle de données
+
+.Schéma de la base : la chaîne compagnie, utilisateur, téléphone, empreintes.
+image::../architecture/schema_bd.png[Schéma de la base de données,pdfwidth=75%,width=75%,align=center]
+
+Quatre tables forment la chaîne compagnie (`insurers`), utilisateur (`profiles`, avec le rôle `driver` ou `agent`), téléphone (`devices`) et empreintes (`fingerprints`). L'identifiant du téléphone est un uuid généré au premier lancement de l'application. Dans `fingerprints`, chaque colonne répond à une exigence : `seq` et `prev_hash` portent la chaîne (EF‑E04, EF‑D04), `segment_hash` l'empreinte (EF‑E03), `started_at` et `ended_at` l'heure du téléphone, `received_at` l'heure du serveur (ENF‑03) et `frozen` le gel (EF‑D07). Des contraintes nommées refusent un doublon (`device_id`, `seq`), un hash mal formé, des heures inversées et un `prev_hash` absent ailleurs qu'au segment 1. Aucune suppression en cascade n'est permise : seule la purge supprime.
+
+Chaque utilisateur a un compte Supabase Auth, et chaque requête porte son identifiant, que la base lit avec `auth.uid()`. L'inscription libre est désactivée : c'est l'assureur qui ouvre le compte de son client.
+
+[%autowidth.stretch,options="header"]
+|===
+|Action |Conducteur |Agent d'assurance
+|Insérer une empreinte |Pour ses propres téléphones |Non
+|Lire des empreintes |Les siennes |Celles des conducteurs de sa compagnie
+|Geler une empreinte |Non |Pour sa compagnie, de façon irréversible
+|Modifier ou supprimer |Non |Non
+|===
+
+Ces règles sont écrites en RLS (Row Level Security), dans la base : même un appel direct à l'API, sans passer par les applications, est soumis aux mêmes refus. Rattacher des empreintes à une personne en fait des données personnelles : la rétention de 30 jours et le cloisonnement entre compagnies répondent au RGPD.
+
+=== 3.4 Mécanisme d'intégrité
+
+L'unité vérifiée est le fichier segment entier, pas l'image : les images brutes de la caméra ne sont pas identiques octet par octet à celles qu'on extrait du MP4 compressé, alors que le fichier, lui, est le même des deux côtés. En contrepartie, l'assureur doit recevoir les fichiers originaux : une vidéo recompressée, même identique à l'œil, a un autre hash.
+
+Pour chaque fichier, le décodeur lit l'appareil et le numéro dans le nom (`A1B2_000042.mp4`), calcule le SHA-256 et cherche l'empreinte enregistrée. Il contrôle ensuite trois points :
+
+[arabic]
+. La chaîne : le hash du fichier n-1, calculé par le décodeur, doit être égal au `prev_hash` enregistré pour n. Un numéro manquant dans la série est signalé.
+. L'ordre : un segment ne commence pas avant la fin du précédent. Un trou n'est pas suspect, il correspond à un arrêt.
+. Le délai de réception : l'horloge du téléphone pouvant être décalée, on ne compare pas les heures directement. Le décodeur calcule le délai `received_at − ended_at` de chaque segment, puis le délai médian de l'appareil, qui représente son décalage habituel. Un segment qui dépasse cette médiane de plus de 2 × D est signalé comme envoyé en retard.
+
+[%autowidth.stretch,options="header"]
+|===
+|Verdict |Condition |Interprétation
+|Authentique |Le hash correspond, la chaîne et l'ordre sont corrects |Vidéo originale
+|Modifié |Le hash diffère |Contenu altéré
+|Incohérent |Le hash correspond, mais la chaîne ou l'ordre est faux |Contenu intact, contexte douteux
+|Inconnu |Aucune empreinte de référence (nom illisible, empreinte jamais reçue ou purgée) |Impossible de se prononcer
+|===
+
+Deux alertes s'ajoutent au verdict sans le changer : « Envoi tardif » et « Segment précédent manquant ». Par exemple, si le segment 43 d'une série 41 à 45 est retouché, il est « Modifié », et le 44, pourtant intact, devient « Incohérent » : son `prev_hash` ne correspond plus au fichier qui le précède. La base n'acceptant que des insertions, le chaînage ne sert pas à empêcher le conducteur de modifier ses empreintes ; il relie les fichiers remis entre eux, révèle un segment retenu et rendrait visible une altération de la base elle-même, qui obligerait à recalculer toute la suite de la chaîne.
+
+== 4. Démarche et tests
+
+Les tests ont été définis avant le code, sur trois niveaux : unitaires (TU), d'intégration (TI) et d'acceptation (TA). Le module commun a été développé en TDD : chaque test est d'abord écrit et vu en échec, puis le code le fait passer, puis il est amélioré sous la protection des tests.
+
+[%autowidth.stretch,options="header"]
+|===
+|ID |Ce qu'on vérifie
+|TU‑01 |SHA-256 des valeurs de référence du NIST
+|TU‑02 |Même hash côté encodeur et côté décodeur, quel que soit le découpage de la lecture
+|TU‑03 |Lecture et rejet des noms de fichiers
+|TU‑04 |Construction de l'empreinte et de la chaîne
+|TU‑05 |Chaîne correcte, rompue, segment manquant
+|TU‑06 |Téléphone décalé mais régulier sans alerte ; envoi tardif isolé signalé
+|TU‑07 |Les quatre verdicts
+|TU‑08 |Purge locale, segments protégés conservés
+|TI‑01 à TI‑08 |En SQL (pgTAP) : accès anonyme refusé, insertion limitée à ses téléphones, ni modification ni suppression, `received_at` imposé par le serveur, contraintes, cloisonnement, gel, purge
+|TI‑09 à TI‑11 |Contre la base locale : envoi puis lecture, coupure réseau, fermeture forcée de l'application
+|TA‑01 à TA‑10 |Scénarios réels sur le téléphone et le décodeur (section 9)
+|===
+
+[%autowidth.stretch,options="header"]
+|===
+|Partie |Tests |Commande
+|Module commun |40 |`dart test`
+|Base de données |28 (pgTAP) |`supabase test db`
+|PreuvCam |36 unitaires, 6 d'intégration |`flutter test`
+|PreuvCam Assureur |9 unitaires, 6 d'intégration |`flutter test`
+|===
+
+Une GitHub Action (`ci.yml`) lance l'analyse statique stricte (`--fatal-infos`) et les tests à chaque push et pull request, sur une machine vierge, en quatre jobs : module commun, base, PreuvCam, PreuvCam Assureur. Un passage réussi prouve aussi que le projet se reconstruit sans réglage propre au poste de développement (ENF‑07). Le workflow n'a que le droit de lire le dépôt, et les versions sont figées (Flutter 3.38.9, Dart 3.10.8, CLI Supabase 3.0.0, `ubuntu-24.04`). Les tests d'intégration des applications, qui ont besoin de la pile locale, se lancent en local.
+
+== 5. Backend Supabase
+
+Le backend est développé sur une copie locale de Supabase (CLI 3.0.0 et Docker), puis déployé dans le cloud. Tout le schéma est décrit par des migrations SQL versionnées : n'importe qui peut reconstruire une base identique, et une migration publiée n'est jamais modifiée, toute évolution passe par une nouvelle.
+
+=== 5.1 Migrations et sécurité
+
+[%autowidth.stretch,options="header"]
+|===
+|Migration |Contenu
+|`init_schema` |Les quatre tables, leurs clés et contraintes nommées, l'activation de la RLS
+|`rls_policies` |Les privilèges, les fonctions utilitaires et les politiques RLS
+|`purge_expired` |La fonction de purge et sa planification quotidienne
+|Quatrième migration |La publication de `fingerprints` dans le canal temps réel
+|===
+
+La sécurité repose sur deux filtres que toute requête doit franchir : les privilèges (`GRANT`), qui fixent les opérations permises table par table et colonne par colonne, et les politiques RLS, qui fixent les lignes concernées. Les droits accordés par défaut par Supabase sont retirés ; le rôle `anon` n'a aucun droit, et `authenticated` n'a que ceux-ci :
+
+[%autowidth.stretch,options="header"]
+|===
+|Opération |Colonnes autorisées |Règle RLS
+|Lire |Toutes |Ses données ; pour un agent, celles de sa compagnie
+|Enregistrer un téléphone |`id`, `owner_id` |À son propre nom
+|Envoyer une empreinte |Toutes sauf `id`, `received_at` et `frozen` |Pour ses propres téléphones
+|Geler |`frozen` uniquement |Agent de la compagnie, seulement vers `true`
+|Supprimer |Aucune |
+|===
+
+`received_at` ne figurant pas parmi les colonnes insérables, seule sa valeur par défaut, l'heure du serveur, est possible (ENF‑03). Le gel ne peut pas être annulé : un agent ne peut pas dégeler une preuve pour la faire purger. Les règles lisent le rôle et la compagnie de l'utilisateur par deux fonctions `security definer`, placées dans un schéma `private` non exposé par l'API, avec un `search_path` vide.
+
+Un point de vigilance a guidé les tests : quand la RLS bloque une lecture ou une modification, PostgreSQL ne renvoie pas d'erreur, il agit comme si les lignes n'existaient pas (`UPDATE 0`). Les tests comptent donc les lignes réellement touchées. Le service Storage est désactivé : aucune vidéo n'est stockée dans le cloud, et le retirer réduit la surface d'attaque.
+
+=== 5.2 Purge automatique
+
+La purge (EF‑S01, EF‑S02) s'exécute dans la base, avec pg_cron, le planificateur intégré à PostgreSQL (https://supabase.com/docs/guides/database/extensions/pgcron[documentation]), sans serveur externe. La fonction `private.purge_expired_fingerprints(retention)` supprime les empreintes non gelées dont `received_at` dépasse la rétention ; elle tourne chaque jour à 3 h 17 UTC avec 30 jours. La durée est un paramètre : pour une démonstration, il suffit de replanifier la tâche avec quelques minutes.
+
+La purge se fonde sur l'heure du serveur, pas sur celle du téléphone : un conducteur qui reculerait son horloge ferait sinon purger ses propres preuves, et en l'avançant il empêcherait leur suppression. Aucun utilisateur de l'API ne peut déclencher la purge. Après une purge, le premier segment restant pointe vers un segment effacé : c'est l'effet normal de la rétention, car le décodeur ne vérifie la chaîne qu'entre les fichiers qui lui sont remis.
+
+=== 5.3 Tests et données de démonstration
+
+Les 28 tests pgTAP, répartis en trois fichiers (contraintes, droits de chaque profil, purge), s'exécutent chacun dans une transaction annulée à la fin. Ils se font passer pour chaque profil (conducteur, autre conducteur, agent de la compagnie, agent d'une autre compagnie, visiteur) et vérifient chaque refus par le nom de la contrainte violée ou par le nombre de lignes touchées. Un test non prévu au plan a été ajouté : un utilisateur connecté ne peut pas appeler la fonction de purge.
+
+`supabase/seed.sql` crée en local deux compagnies et quatre comptes de démonstration, sur le domaine `.test` réservé aux tests (RFC 2606) : aucun email réel ne peut partir par erreur. Ces comptes n'existent que dans la base locale ; ceux du cloud ont été créés séparément, avec un autre mot de passe.
+
+La mise en place locale a surtout appris une règle : toutes les commandes qui lancent des conteneurs doivent viser le même réseau Docker, limité à `127.0.0.1`. Une seule commande lancée sans cette option recréait la base sur le réseau par défaut, coupée des autres services et exposée au réseau local. Un alias (`sb`) l'impose désormais à chaque commande.
+
+== 6. Module commun `dashcam_core`
+
+`dashcam_core` est un package Dart pur, qui ne dépend ni de Flutter, ni du réseau, ni du disque. Il contient toute la logique partagée : le calcul de l'empreinte (`sha256OfStream`), les noms de segments (`SegmentName`), la construction de la chaîne (`Fingerprint`) et la vérification (`verifySegments`). Les deux applications utilisent ce même code : elles hachent et interprètent les données exactement de la même manière.
+
+Le hachage prend un flux d'octets, pas un fichier : le navigateur n'a pas accès au disque, et un segment est haché au fil de la lecture sans être chargé en mémoire. Un test vérifie que le résultat ne dépend pas de la taille des morceaux lus, faute de quoi un fichier intact lu différemment sur le téléphone et dans le navigateur serait déclaré modifié.
+
+`Fingerprint` applique les mêmes règles que la table : un bug est arrêté dès sa création, avec un message clair, plutôt qu'au moment de l'envoi, peut-être des heures plus tard. La chaîne ne se construit qu'avec `Fingerprint.first` et `next`, qui calculent le numéro et le hash précédent. Les heures partent en UTC : une heure locale sans fuseau serait décalée par PostgreSQL et fausserait le contrôle des délais.
+
+`verifySegments` est une fonction pure. Le délai médian y est calculé sur toutes les empreintes enregistrées de l'appareil, pas sur les seuls fichiers remis : un fraudeur ne peut pas l'influencer en choisissant ce qu'il fournit. Chaque résultat porte aussi la période filmée, lue dans l'empreinte enregistrée, qui fait foi même pour un fichier modifié. Les 40 tests du module couvrent les valeurs de référence du NIST, les noms, la chaîne, chacun des verdicts et des alertes, plusieurs appareils et un téléphone mal réglé.
+
+== 7. PreuvCam, l'encodeur
+
+=== 7.1 Architecture
+
+Un segment suit ce parcours : la caméra enregistre 10 s ; le fichier fermé est haché dans un isolate (`Isolate.run`), un fil d'exécution séparé, pour que l'aperçu ne se fige pas ; l'empreinte est construite et mise en file dans SQLite ; l'envoyeur vide la file vers Supabase, dans l'ordre, dès que le réseau le permet ; le nettoyeur supprime les segments de plus de 24 h ou au-delà du quota, sauf les segments protégés. Chaque composant reçoit ses dépendances (base locale, client Supabase, horloge), ce qui a permis de tester toute la logique sur ordinateur, avant le téléphone : une horloge avancée de 25 h teste la purge sans attendre une journée.
+
+=== 7.2 Choix de conception
+
+Le traitement d'un segment met à jour l'état de la chaîne, la file et la liste des segments dans une seule transaction : un plantage ne peut pas laisser un numéro avancé sans empreinte, ce qui créerait un trou définitif dans la chaîne. L'envoi est idempotent : si la réponse du serveur se perd, l'empreinte est renvoyée, la base la refuse comme doublon (code `23505`) et ce refus vaut succès. Une empreinte ne quitte la file qu'après confirmation : au pire envoyée deux fois, jamais perdue.
+
+[%autowidth.stretch,options="header"]
+|===
+|Réponse de Supabase |Réaction
+|Insertion réussie ou doublon (`23505`) |Retrait de la file, empreinte suivante
+|Refus (donnée invalide, contrainte, droits, RLS) |La file s'arrête et l'erreur est affichée : sauter l'empreinte créerait un trou dans la chaîne
+|Autre erreur, ou pas de réponse en 15 s |Coupure : nouvel essai plus tard
+|===
+
+Pour protéger un incident, l'application enregistre une fenêtre de temps, de 60 s avant l'appui à 30 s après, plutôt que de marquer des fichiers : au moment de l'appui, les segments suivants n'existent pas encore. Le nettoyeur ne supprime jamais un segment qui chevauche une fenêtre protégée.
+
+=== 7.3 Caméra et mesures
+
+[%autowidth.stretch,options="header"]
+|===
+|Mesure (version de production) |Valeur
+|Durée d'un segment |10,2 s environ
+|Temps mort entre deux segments |0,4 à 0,8 s
+|Calcul de l'empreinte (isolate, lecture et SHA-256) |3 s environ
+|Délai de réception dans le cloud |3 à 7 s
+|Débit vidéo |12 Mbit/s en 720p, imposé par le profil du constructeur
+|===
+
+Le hachage de 3 s reste bien inférieur aux 10 s d'un segment : les empreintes ne s'accumulent pas. Le téléphone de test ignore le débit demandé au plugin : une heure de vidéo occupe environ 5 Go. Plutôt que de baisser la résolution, au détriment de la preuve, la rétention locale a reçu un second critère, un quota de 2 Go, soit environ 25 minutes de conduite.
+
+Le cycle de vie de l'application a été la principale source d'anomalies : vidéo perdue lors d'une capture d'écran, plantage de CameraX au retour dans l'application, enregistrement bloqué sans signe visible. La version finale clôt le segment quand l'application devient inactive, libère la caméra quand elle est masquée et la rouvre au retour, en exécutant toutes les opérations sur la caméra une par une. Chaque appel à la caméra a un délai maximal de 5 s, et la reprise automatique est limitée aux absences de moins de 15 s. La règle qui en ressort : une panne de la caméra est toujours affichée, car une dashcam qui croit filmer sans filmer a le pire défaut possible, celui qui ne se voit pas.
+
+.PreuvCam en enregistrement : durée, segment en cours et horloge sur l'image ; état du réseau, empreintes à envoyer et bouton « Protéger un incident » dans le panneau.
+image::../captures/01_encodeur_enregistrement.jpg[Version finale, en enregistrement,pdfwidth=85%,width=85%,align=center]
+
+L'écran est verrouillé en paysage, la position du téléphone sur un support de pare-brise, et conçu pour être lu d'un coup d'œil. Les indications sur l'image ne sont pas incrustées dans la vidéo : l'empreinte porte sur le flux brut de la caméra.
+
+== 8. PreuvCam Assureur, le décodeur
+
+=== 8.1 Architecture et choix
+
+Le décodeur est une application Flutter Web. Son service de vérification ne contient aucune logique propre : il lit les fichiers en flux, récupère les empreintes de référence et délègue la décision à `verifySegments`. L'accès à Supabase passe par une interface, testée avec une imitation puis contre la base locale. Le dépôt ne fait aucun contrôle de sécurité : la RLS limite d'elle-même les résultats à la compagnie de l'agent.
+
+Pour chaque appareil, le décodeur lit les empreintes de la plage remise élargie de 100 numéros de chaque côté, soit environ 17 minutes de conduite : assez pour un délai médian fiable, loin de la limite de lignes de l'API. Le gel porte sur toutes les empreintes qui ont servi de référence, quel que soit le verdict, car l'empreinte d'origine prouve ce qu'un fichier retouché aurait dû contenir. Il est confirmé par un dialogue qui annonce qu'il est irréversible, et le nombre affiché est celui des lignes réellement modifiées en base.
+
+L'agent peut regarder chaque segment sans que la vidéo quitte son ordinateur (EF‑D08) : le fichier choisi est confié au lecteur par une adresse locale `blob:`. Dans l'onglet Réseau du navigateur, 6,8 ko ont été échangés pour 70,9 Mo de vidéos visionnées, soit uniquement les requêtes à Supabase. L'écran de connexion ne dit jamais si c'est l'email ou le mot de passe qui est faux, et déconnecte aussitôt un compte de conducteur.
+
+=== 8.2 Interface
+
+.Trois segments consécutifs, le n° 12 retouché de deux octets : il est « Modifié », et le n° 13, intact, est « Incohérent » car son hash précédent ne correspond plus au fichier fourni.
+image::../captures/03_decodeur_verification_large.png[Vérification sur grand écran,pdfwidth=100%,width=100%,align=center]
+
+Chaque verdict a une couleur, une icône de forme différente et un libellé : la couleur n'est jamais le seul indice. Chaque résultat indique la période filmée, ce qui montre tout de suite si les vidéos couvrent le moment de l'accident déclaré. Sous 960 px de large, le tableau devient une liste de cartes et la navigation passe sous l'en-tête.
+
+.La vérification sur une largeur de tablette (768 px) : compteurs sur deux colonnes et une carte par fichier.
+image::../captures/04_decodeur_verification_etroit.png[Vérification sur téléphone,pdfwidth=55%,width=55%,align=center]
+
+L'onglet de suivi en direct affiche les 30 dernières empreintes de la compagnie, reçues par le canal temps réel de Supabase, auquel la RLS s'applique comme aux lectures. Chaque carte montre la période filmée, l'heure de réception et le délai, ce qui rend visible le mécanisme de détection des envois tardifs.
+
+.Suivi en direct : période filmée, réception et délai de chaque empreinte, entre 3 et 7 secondes en production.
+image::../captures/05_decodeur_suivi_direct.png[Suivi en direct,pdfwidth=100%,width=100%,align=center]
+
+== 9. Résultats
+
+=== 9.1 Tests d'acceptation
+
+[%autowidth.stretch,options="header"]
+|===
+|Test |Résultat |Observation
+|TA‑01 Enregistrement |Validé |Un segment toutes les 10 s ; empreintes visibles côté assureur quelques secondes après la fin de chaque segment
+|TA‑02 Coupure réseau |Validé |Détail en 9.2
+|TA‑03 Segments intacts |Validé |Segments exportés du téléphone : tous « Authentique »
+|TA‑04 Segment retouché |Validé |Deux octets modifiés dans une copie : « Modifié », et le suivant « Incohérent »
+|TA‑05 Segment retiré |Validé |Alerte « Segment précédent manquant »
+|TA‑06 Incident et export |Validé |Incident protégé, puis export par le partage d'Android : segments tous authentiques, chaîne complète
+|TA‑07 Purge observée |À jouer |Avec une rétention de démonstration de 2 minutes
+|TA‑08 Autre compagnie |Validé |Dans le cloud, l'agent d'Assur Beta ne voit rien d'Assur Alpha, ni en vérification ni en temps réel
+|TA‑09 Fluidité |Validé |Aucune saccade de l'aperçu pendant le hachage
+|TA‑10 Visionnage |Validé |Lecture sans envoi de la vidéo (section 8.1)
+|===
+
+Un simulateur en ligne de commande (`tools/demo_segments`) a permis de tester le décodeur avant de disposer de vraies vidéos : il se connecte comme conducteur et produit des segments factices au rythme réel, avec la possibilité de retarder le dernier envoi.
+
+=== 9.2 Coupure réseau
+
+En production, le Wi-Fi et les données mobiles du téléphone ont été coupés pendant l'enregistrement, puis rétablis environ treize minutes plus tard.
+
+.Pendant la coupure : mention « Hors ligne », empreintes en attente, l'enregistrement continue.
+image::../captures/02_encodeur_hors_ligne.jpg[PreuvCam pendant la coupure,pdfwidth=85%,width=85%,align=center]
+
+[%autowidth.stretch,options="header"]
+|===
+|Segment |Fin (heure de Paris) |Reçu |Délai |Alerte du décodeur
+|14 |09:47:17 |09:47:22 |5,4 s |Aucune
+|15 |09:47:21 |09:47:25 |3,7 s |Aucune
+|16 |09:47:35 |10:00:15 |759,5 s |Envoi tardif
+|17 |09:47:46 |10:00:15 |749,1 s |Envoi tardif
+|18 |09:47:57 |10:00:16 |738,8 s |Envoi tardif
+|19 |09:48:02 |10:00:16 |734,2 s |Envoi tardif
+|20 |10:00:09 |10:00:16 |7,1 s |Aucune
+|21 |10:00:19 |10:00:24 |4,9 s |Aucune
+|===
+
+Au retour du réseau, les segments 16 à 20 sont partis dans l'ordre de la file, en un peu plus d'une seconde. Le délai habituel étant d'environ 5 s, le seuil d'envoi tardif vaut environ 25 s : seuls les segments 16 à 19, filmés pendant la coupure, le dépassent. Tous restent « Authentique », car un retard ne change pas l'empreinte. Les segments 15 et 19 sont plus courts parce que le panneau des réglages rapides et une capture d'écran mettent l'application en pause ; l'enregistrement a repris à 09:59:58. Ces interruptions viennent de la manipulation du test, pas de la coupure.
+
+.Côté assureur : tous les segments restent « Authentique », l'alerte « Envoi tardif » marque ceux filmés pendant la coupure.
+image::../captures/06_decodeur_envoi_tardif.png[Alertes d'envoi tardif dans le décodeur,pdfwidth=100%,width=100%,align=center]
+
+=== 9.3 Déploiement dans le cloud
+
+Le système tourne sans l'ordinateur de développement. La base est hébergée par Supabase dans la région West EU (Paris). À la création du projet, l'attribution automatique de droits aux nouvelles tables a été désactivée et l'activation automatique de la RLS activée : une table oubliée serait fermée par défaut. Les migrations ont été poussées avec la CLI après une simulation (`db push --remote --dry-run`), qui a révélé que la version 3 vise la pile locale sans l'option `--remote`. Les vérifications après déploiement ont confirmé la tâche de purge, la publication temps réel, la RLS sur les quatre tables, l'absence de droits pour `anon` et l'isolement entre compagnies.
+
+PreuvCam est installé sur le téléphone en version de production (`flutter build apk --release`) et envoie ses empreintes en HTTPS par le Wi-Fi ou la 4G ; la configuration qui autorise HTTP vers la machine locale n'existe que dans la version de débogage. PreuvCam Assureur est publié automatiquement sur GitHub Pages (https://epsi12-lab.github.io/Dashcam/[epsi12-lab.github.io/Dashcam]) par le workflow `pages.yml`, dont seul le job de déploiement a le droit d'écrire. La clé publique de Supabase, passée par des variables du dépôt, est visible dans le code publié : c'est prévu, les données sont protégées par la RLS. En production, la vérification de 4 segments prend 1,4 s dans le navigateur, contre 16,6 s pour 3 segments en mode debug.
+
+== 10. Limites et évolutions
+
+=== 10.1 Ce qui manque par rapport à une vraie dashcam
+
+La comparaison avec les fonctions courantes des dashcams du commerce (https://thinkwarestore.com/dash-cam-features/[Thinkware], https://media.blackvue.com/5-essential-features-to-look-for-in-a-dashcam/[BlackVue]) situe précisément cette version.
+
+[%autowidth.stretch,options="header"]
+|===
+|Fonction d'une dashcam |Dans PreuvCam |Évolution
+|Protection automatique sur choc (capteur G) |Manuelle seulement : sans appui sur le bouton, la vidéo d'un accident est écrasée comme les autres |Détecter un choc ou un freinage brutal avec l'accéléromètre du téléphone et protéger la fenêtre automatiquement
+|Enregistrement en arrière-plan, écran éteint |L'application doit rester au premier plan |Service Android de premier plan, avec une notification permanente
+|Démarrage automatique avec le véhicule |Le conducteur touche « Démarrer » |Démarrage à la connexion Bluetooth de la voiture ou à la recharge
+|Mode parking |Absent |Surveillance du véhicule garé, déclenchée par un choc
+|Position GPS et vitesse |Absentes |Ajout de la position aux métadonnées de l'empreinte
+|Export d'une période libre |Incident protégé ou 5 dernières minutes |Choix d'une période parmi les vidéos encore présentes, dont les heures sont déjà enregistrées
+|Enregistrement sans coupure |0,4 à 0,8 s perdues entre deux segments |Encodage continu découpé en segments
+|Caméra arrière, son |Caméra avant seule, sans son |Second flux vidéo, enregistrement audio avec consentement
+|===
+
+Ces fonctions relèvent du confort ou de la couverture vidéo. Aucune ne touche au mécanisme d'empreintes ni au cloud, qui restent valables tels quels.
+
+=== 10.2 Création des comptes conducteurs
+
+Les comptes sont aujourd'hui créés par l'opérateur de la plateforme, par script SQL. Trois organisations ont été comparées : l'inscription libre, écartée car n'importe qui pourrait se rattacher à une compagnie ; un code d'activation, sûr mais lourd à gérer ; la création par l'assureur, retenue, car l'assureur connaît ses clients par le contrat et c'est lui qui oriente le conducteur vers PreuvCam.
+
+Le parcours retenu, à réaliser après la présentation : dans le décodeur, l'agent saisit l'email du conducteur ; une Edge Function Supabase vérifie que l'appelant est un agent, crée le compte dans sa compagnie et seulement la sienne, et renvoie une seule fois un mot de passe provisoire ; à la première connexion, PreuvCam impose le choix d'un nouveau mot de passe. La fonction côté serveur est indispensable : créer un compte exige la clé secrète du projet, qui contourne la RLS et ne doit jamais se trouver dans une application, encore moins dans un décodeur publié sur GitHub Pages. L'invitation par email serait plus confortable, mais sans serveur SMTP personnalisé, Supabase n'envoie d'emails qu'aux membres de l'équipe du projet (https://supabase.com/docs/guides/auth/auth-smtp[documentation]).
+
+=== 10.3 Autres limites
+
+[%autowidth.stretch,options="header"]
+|===
+|Limite |Amélioration possible
+|L'envoi d'une empreinte est attendu dans la file de traitement : sans réponse du réseau, le hachage des segments suivants peut prendre du retard |Envoi découplé du traitement
+|iOS non pris en charge (pas de Mac pour compiler) |Compilation et tests sur un Mac
+|APK signé avec la clé de débogage |Clé de signature dédiée, hors du dépôt, pour le Play Store
+|Code d'interface dupliqué entre les deux applications |Package d'interface partagé, à côté de `dashcam_core`
+|Actions GitHub référencées par numéro de version |Référence par empreinte de commit
+|Outils figés volontairement pour le rendu |Mise à jour groupée après la présentation
+|===
+
+== 11. Sources et outils
+
+Plateformes : https://flutter.dev[Flutter] 3.38.9 et https://dart.dev[Dart] 3.10.8, https://supabase.com/docs[Supabase] et sa https://supabase.com/docs/guides/local-development/cli/getting-started[CLI] 3.0.0, https://pgtap.org[pgTAP], https://supabase.com/docs/guides/database/extensions/pg_cron[pg_cron], https://docs.github.com/actions[GitHub Actions] et https://docs.github.com/pages[GitHub Pages].
+
+Bibliothèques principales, dans les versions figées par `pubspec.lock` : https://pub.dev/packages/supabase_flutter[supabase_flutter], https://pub.dev/packages/camera[camera] 0.12.0+2, https://pub.dev/packages/crypto[crypto] 3.0.8, https://pub.dev/packages/sqflite[sqflite] 2.4.2+1, https://pub.dev/packages/share_plus[share_plus] 13.3.1, https://pub.dev/packages/file_picker[file_picker] 13.3.2, https://pub.dev/packages/video_player[video_player] 2.11.1. Les icônes d'interface sont les Material Icons de Flutter ; le logo de PreuvCam a été dessiné pour le projet.
+
+Documentation consultée : https://supabase.com/docs/guides/database/postgres/row-level-security[Row Level Security], https://supabase.com/docs/guides/database/testing[tests de base de données] et https://supabase.com/docs/guides/local-development[développement local] de Supabase ; https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html[AppLifecycleState] de Flutter ; https://github.com/actions/deploy-pages[actions/deploy-pages] pour la publication.
+
+Un assistant conversationnel (Claude, d'Anthropic) a accompagné le projet : explication des notions, propositions de conception discutées puis validées, aide au diagnostic et à la rédaction. Le code a été écrit, exécuté et testé bloc par bloc par l'auteur. Claude Code a relu les commentaires du code et vérifié la cohérence du README avec le dépôt ; ses modifications ont été relues et testées avant d'être intégrées.
+
+Le dépôt, son README et le dossier `docs/` (schéma de la base, captures, rapport) complètent ce document.

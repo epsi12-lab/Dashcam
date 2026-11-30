@@ -2,3 +2,4 @@ essai*.sql
 apps/*/env/*.json
 tools/demo_segments/demo_*/
 supabase/snippets/
+*.apk

@@ -14,9 +14,11 @@ import 'package:uuid/uuid.dart';
 Future<void> main(List<String> args) async {
   final env = Platform.environment;
   final url = env['SUPABASE_URL'] ?? 'http://127.0.0.1:54321';
+  // Clé publique de démonstration de la pile locale Supabase, identique sur
+  // toutes les installations : ce n'est pas un secret.
   final key = env['SUPABASE_KEY'] ?? 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH';
-  final email = env['DEMO_EMAIL'] ?? 'conducteur1@alpha.test';
-  final password = env['DEMO_PASSWORD'] ?? 'dashcam-demo';
+  final email = _requiredEnv(env, 'DEMO_EMAIL');
+  final password = _requiredEnv(env, 'DEMO_PASSWORD');
 
   final count = int.parse(_option(args, '--count') ?? '5');
   final duration = Duration(seconds: int.parse(_option(args, '--duration') ?? '10'));
@@ -66,6 +68,17 @@ Future<void> main(List<String> args) async {
   }
 
   await client.dispose();
+}
+
+/// Valeur de la variable d'environnement [name]. Arrête le programme si elle
+/// est absente ou vide.
+String _requiredEnv(Map<String, String> env, String name) {
+  final value = env[name];
+  if (value == null || value.isEmpty) {
+    stderr.writeln("Variable d'environnement manquante : $name");
+    exit(64);
+  }
+  return value;
 }
 
 /// Valeur qui suit [name] dans les arguments, ou `null` si elle est absente.
