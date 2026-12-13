@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_logo.dart';
 import 'live_page.dart';
 import 'palette.dart';
 import 'verification_page.dart';
@@ -241,22 +242,12 @@ class _Sections extends StatelessWidget {
   }
 }
 
-/// Logo : un bouclier blanc sur un carré vert aux coins arrondis.
+/// Logo de l'application, à la taille voulue.
 class _Logo extends StatelessWidget {
   const _Logo({required this.size});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Palette.teal,
-        borderRadius: BorderRadius.circular(size / 4),
-      ),
-      child: Icon(Icons.shield, size: size * 0.62, color: Colors.white),
-    );
-  }
+  Widget build(BuildContext context) => AppLogo(size: size);
 }

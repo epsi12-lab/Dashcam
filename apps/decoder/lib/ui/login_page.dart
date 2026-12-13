@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_logo.dart';
 import 'palette.dart';
 import 'brand_pattern.dart';
 
@@ -15,6 +16,7 @@ class _LoginPageState extends State<LoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
+  bool _showPassword = false;
   String? _error;
 
   @override
@@ -82,19 +84,7 @@ class _LoginPageState extends State<LoginPage> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: const Icon(
-                              Icons.shield,
-                              size: 22,
-                              color: Palette.teal,
-                            ),
-                          ),
+                          const AppLogo(size: 32, framed: true),
                           const SizedBox(width: 12),
                           const Text(
                             'PreuvCam Assureur',
@@ -206,8 +196,21 @@ class _LoginPageState extends State<LoginPage> {
           const SizedBox(height: 12),
           TextField(
             controller: _password,
-            decoration: field('Mot de passe', Icons.lock_outline),
-            obscureText: true,
+            decoration: field('Mot de passe', Icons.lock_outline).copyWith(
+              suffixIcon: IconButton(
+                tooltip: _showPassword
+                    ? 'Masquer le mot de passe'
+                    : 'Afficher le mot de passe',
+                icon: Icon(
+                  _showPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _showPassword = !_showPassword),
+              ),
+            ),
+            obscureText: !_showPassword,
             autofillHints: const [AutofillHints.password],
             onSubmitted: (_) => _signIn(),
           ),

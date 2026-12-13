@@ -12,6 +12,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'app_logo.dart';
 import 'palette.dart';
 import '../config.dart';
 import '../dashcam_recorder.dart';
@@ -606,15 +607,7 @@ class _Brand extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: Palette.teal,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: const Icon(Icons.shield, size: 18, color: Colors.white),
-        ),
+        const AppLogo(size: 28),
         const SizedBox(width: 8),
         const Text(
           'PreuvCam',
