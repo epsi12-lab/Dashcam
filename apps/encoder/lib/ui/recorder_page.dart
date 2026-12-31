@@ -17,6 +17,7 @@ import 'app_logo.dart';
 import 'palette.dart';
 import '../config.dart';
 import '../dashcam_recorder.dart';
+import '../export_period.dart';
 import '../device_identity.dart';
 import '../device_registry.dart';
 import '../local_retention.dart';
@@ -344,10 +345,19 @@ class _RecorderPageState extends State<RecorderPage>
               ListTile(
                 leading: const Icon(Icons.shield),
                 title: Text(
-                  'Séquence de ${_clock(w.start.add(const Duration(seconds: 60)))}',
+                  'Séquence du ${_clock(w.start.add(const Duration(seconds: 60)))}',
                 ),
                 onTap: () => Navigator.pop(context, w),
               ),
+            ListTile(
+              leading: const Icon(Icons.date_range),
+              title: const Text('Choisir une période'),
+              subtitle: const Text('Une heure au plus'),
+              onTap: () {
+                Navigator.pop(context);
+                _choosePeriod(store);
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.history),
               title: const Text('Les 5 dernières minutes'),
@@ -364,6 +374,57 @@ class _RecorderPageState extends State<RecorderPage>
       ),
     );
     if (choice != null) await _export(store, choice.start, choice.end);
+  }
+
+  /// Demande le jour, l'heure de début et l'heure de fin, puis exporte.
+  Future<void> _choosePeriod(LocalStore store) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'Jour à exporter',
+      cancelText: 'Annuler',
+      confirmText: 'Suivant',
+      initialDate: now,
+      firstDate: now.subtract(const Duration(days: 7)),
+      lastDate: now,
+    );
+    if (day == null || !mounted) return;
+
+    Future<TimeOfDay?> pick(String help, TimeOfDay initial) => showTimePicker(
+      context: context,
+      helpText: help,
+      cancelText: 'Annuler',
+      confirmText: 'Suivant',
+      initialTime: initial,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+
+    final from = await pick(
+      'Début de la période',
+      TimeOfDay.fromDateTime(now.subtract(const Duration(minutes: 10))),
+    );
+    if (from == null || !mounted) return;
+    final to = await pick('Fin de la période', TimeOfDay.fromDateTime(now));
+    if (to == null || !mounted) return;
+
+    final result = exportPeriod(
+      day,
+      fromHour: from.hour,
+      fromMinute: from.minute,
+      toHour: to.hour,
+      toMinute: to.minute,
+    );
+    final period = result.period;
+    if (period == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.error!)));
+      return;
+    }
+    await _export(store, period.start, period.end);
   }
 
   /// Partage les segments de l'intervalle via le partage natif d'Android.

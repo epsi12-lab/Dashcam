@@ -159,7 +159,7 @@ dart run bin/demo_segments.dart --count 5 --out demo_late --late  # dernier envo
 | Partie | Commande | Tests | Contenu |
 | --- | --- | --- | --- |
 | Code commun | `cd packages/dashcam_core && dart test` | 40 | Hachage, nommage, verdicts, période filmée |
-| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 44 | File locale, envoi, rétention, export, mot de passe, détection de choc |
+| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 48 | File locale, envoi, rétention, export, période d'export, mot de passe, détection de choc |
 | PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | 12 | Service de vérification, création d'un conducteur |
 | Base | `sb test db` | 33 | Contraintes, droits d'accès, purge, premier mot de passe (pgTAP) |
 | Fonction `create-driver` | `deno test supabase/functions/create-driver` | 3 | Mot de passe temporaire, adresse email |
