@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
+import 'ui/driver_home.dart';
 import 'ui/login_page.dart';
-import 'ui/recorder_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,7 +34,7 @@ class EncoderApp extends StatelessWidget {
         stream: auth.onAuthStateChange,
         builder: (context, _) => auth.currentSession == null
             ? const LoginPage()
-            : const RecorderPage(),
+            : const DriverHome(),
       ),
     );
   }

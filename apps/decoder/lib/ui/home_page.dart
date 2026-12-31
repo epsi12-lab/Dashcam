@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_logo.dart';
+import 'create_driver_dialog.dart';
 import 'live_page.dart';
 import 'palette.dart';
 import 'verification_page.dart';
@@ -83,6 +84,22 @@ class _HeaderState extends State<_Header> {
       ),
     );
 
+    final addDriver = IconButton.outlined(
+      tooltip: 'Ajouter un conducteur',
+      onPressed: () => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const CreateDriverDialog(),
+      ),
+      icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+      style: IconButton.styleFrom(
+        foregroundColor: Palette.ink,
+        minimumSize: const Size(44, 44),
+        side: const BorderSide(color: Palette.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+
     final content = widget.compact
         ? Row(
             children: [
@@ -114,6 +131,8 @@ class _HeaderState extends State<_Header> {
                   ],
                 ),
               ),
+              addDriver,
+              const SizedBox(width: 8),
               logout,
             ],
           )
@@ -164,6 +183,8 @@ class _HeaderState extends State<_Header> {
                 style: const TextStyle(fontSize: 14, color: Palette.ink),
               ),
               const SizedBox(width: 12),
+              addDriver,
+              const SizedBox(width: 8),
               logout,
             ],
           );
