@@ -83,7 +83,7 @@ PreuvCam Assureur (`apps/decoder/env/dev.json`) :
 
 `dev.json` pointe vers la pile locale, `cloud.json` vers le projet Supabase hébergé (même format, avec l'URL et la clé du projet). La clé à utiliser est toujours la clé publique. La clé secrète ne doit jamais apparaître dans une application ni dans le dépôt.
 
-Avec `PROFILE` à `demo`, seule la durée de conservation des vidéos change (2 minutes au lieu de 24 heures), pour que la purge soit visible pendant une démonstration. Le quota de 2 Go et la protection d'un incident (60 secondes avant l'appui, 30 secondes après) restent les mêmes.
+Avec `PROFILE` à `demo`, seule la durée de conservation des vidéos change (2 minutes au lieu de 24 heures), pour que la purge soit visible pendant une démonstration. Le quota de 2 Go et la sauvegarde d'une séquence (60 secondes avant l'appui, 30 secondes après) restent les mêmes.
 
 ## Installation locale
 
@@ -150,7 +150,7 @@ dart run bin/demo_segments.dart --count 5 --out demo_late --late  # dernier envo
 | `--count` | | Nombre de segments à produire |
 | `--duration` | 10 | Durée d'un segment, en secondes |
 | `--out` | `demo_videos` | Dossier des fichiers produits |
-| `--late` | désactivée | Retarde l'envoi du dernier segment, pour déclencher l'alerte « Envoi tardif » |
+| `--late` | désactivée | Retarde l'envoi du dernier segment, pour déclencher l'alerte « Envoi différé » |
 
 `DEMO_EMAIL` et `DEMO_PASSWORD` sont obligatoires. `SUPABASE_URL` et `SUPABASE_KEY` ont pour valeur par défaut la pile locale et sa clé publique de démonstration : définissez-les pour viser un autre projet. Les dossiers `demo_*` sont ignorés par Git.
 
@@ -159,9 +159,10 @@ dart run bin/demo_segments.dart --count 5 --out demo_late --late  # dernier envo
 | Partie | Commande | Tests | Contenu |
 | --- | --- | --- | --- |
 | Code commun | `cd packages/dashcam_core && dart test` | 40 | Hachage, nommage, verdicts, période filmée |
-| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 36 | File locale, envoi, rétention, export |
-| PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | 9 | Service de vérification |
-| Base | `sb test db` | 28 | Contraintes, droits d'accès, purge (pgTAP) |
+| PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 44 | File locale, envoi, rétention, export, mot de passe, détection de choc |
+| PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | 12 | Service de vérification, création d'un conducteur |
+| Base | `sb test db` | 33 | Contraintes, droits d'accès, purge, premier mot de passe (pgTAP) |
+| Fonction `create-driver` | `deno test supabase/functions/create-driver` | 3 | Mot de passe temporaire, adresse email |
 
 Chaque application a aussi 6 tests d'intégration, dans `test/integration/`, étiquetés `integration`. Ils nécessitent la pile locale démarrée et se lancent avec `flutter test --tags integration`.
 
@@ -191,8 +192,17 @@ supabase db push --remote
 
 Sans `--remote`, la CLI 3 vise la pile locale.
 
-3. Créez les comptes : copiez `supabase/seed.sql` dans le SQL Editor du tableau de bord, remplacez le mot de passe de démonstration par un mot de passe propre au cloud, exécutez, puis fermez l'onglet sans l'enregistrer.
-4. Créez `env/cloud.json` dans chaque application, avec l'URL et la clé publique du projet.
+3. Déployez l'Edge Function de création des comptes conducteurs, et limitez les appels au site du décodeur :
+
+```bash
+supabase functions deploy create-driver
+supabase secrets set ALLOWED_ORIGIN=https://epsi12-lab.github.io
+```
+
+La fonction lit la clé secrète dans les variables que Supabase lui fournit : elle n'est jamais copiée à la main. En local, `sb start` sert la fonction automatiquement.
+
+4. Créez les agents : copiez `supabase/seed.sql` dans le SQL Editor du tableau de bord, remplacez le mot de passe de démonstration par un mot de passe propre au cloud, exécutez, puis fermez l'onglet sans l'enregistrer.
+5. Créez `env/cloud.json` dans chaque application, avec l'URL et la clé publique du projet.
 
 ### PreuvCam, APK de production
 
@@ -229,13 +239,13 @@ Le dossier `docs/` contient le schéma de la base de données (source PlantUML e
 
 ## Sécurité
 
-Chaque table a la RLS activée, et les droits sont accordés colonne par colonne. Un conducteur n'insère que ses propres empreintes et ne peut pas fixer l'heure de réception, qui est attribuée par le serveur. Un agent ne voit que les téléphones et les empreintes de sa compagnie, y compris par le canal temps réel. Aucun rôle applicatif ne peut supprimer une empreinte, et le gel d'une empreinte par l'assureur est irréversible. Les empreintes non gelées sont purgées après 30 jours par une tâche `pg_cron`.
+Chaque table a la RLS activée, et les droits sont accordés colonne par colonne. Un conducteur n'insère que ses propres empreintes et ne peut pas fixer l'heure de réception, qui est attribuée par le serveur. Un agent ne voit que les téléphones et les empreintes de sa compagnie, y compris par le canal temps réel. Aucun rôle applicatif ne peut supprimer une empreinte, et le gel d'une empreinte par l'assureur est irréversible. Les empreintes non gelées sont purgées après 30 jours par une tâche `pg_cron`. Un agent crée les comptes conducteurs de sa compagnie depuis PreuvCam Assureur : l'Edge Function `create-driver` vérifie son jeton et son rôle, seule à détenir la clé secrète, et génère un mot de passe temporaire affiché une seule fois. Le conducteur doit le remplacer à sa première connexion ; l'obligation n'est levée que par la base, quand le mot de passe change réellement.
 
 ## Limites connues et évolutions
 
-L'enregistrement s'arrête quand PreuvCam passe en arrière-plan : filmer en arrière-plan demanderait un service Android de premier plan. Une capture d'écran ou l'ouverture du volet de notifications ferme le segment en cours, puis l'enregistrement reprend seul. Après une absence de plus de 15 secondes, il faut toucher « Démarrer ». Environ une demi-seconde est perdue entre deux segments. Le débit vidéo est imposé par le profil du constructeur du téléphone, d'où un quota de 2 Go pour les vidéos locales.
+L'enregistrement s'arrête quand PreuvCam passe en arrière-plan : filmer en arrière-plan demanderait un service Android de premier plan. Une capture d'écran ou l'ouverture du volet de notifications ferme le segment en cours, puis l'enregistrement reprend seul. Après une absence de plus de 15 secondes, il faut toucher « Démarrer ». Environ une demi-seconde est perdue entre deux segments. Le débit vidéo est imposé par le profil du constructeur du téléphone, d'où un quota de 2 Go pour les vidéos locales. Un choc de plus de 25 m/s² (environ 2,5 g), mesuré par l'accéléromètre pendant l'enregistrement, sauvegarde la séquence comme le bouton ; ce seuil reste à calibrer sur route, et un téléphone mal fixé peut déclencher une sauvegarde à tort.
 
-Les comptes sont aujourd'hui créés par l'opérateur de la plateforme. L'évolution prévue est la création du compte conducteur par l'agent de sa compagnie, depuis PreuvCam Assureur, au moyen d'une Edge Function qui garde la clé secrète côté serveur.
+Les agents sont créés par l'opérateur de la plateforme ; les conducteurs, par l'agent de leur compagnie. Le mot de passe temporaire est transmis par l'agent lui-même, sans envoi d'email.
 
 ## Auteur
 

@@ -68,7 +68,7 @@ void main() {
       ]);
     });
 
-    test('le segment 45 porte l\'alerte d\'envoi tardif', () {
+    test('le segment 45 porte l\'alerte d\'envoi différé', () {
       expect(results[4].alerts, contains(Alert.lateDelivery));
     });
 

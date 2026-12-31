@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -21,6 +22,7 @@ import '../device_registry.dart';
 import '../local_retention.dart';
 import '../local_store.dart';
 import '../segment_processor.dart';
+import '../shock_detector.dart';
 import '../supabase_fingerprint_sender.dart';
 import '../uploader.dart';
 
@@ -56,6 +58,13 @@ class _RecorderPageState extends State<RecorderPage>
   Future<void> _cameraOps = Future.value();
   String _status = 'Préparation…';
 
+  /// Sauvegarde automatique d'une séquence en cas de choc, pendant
+  /// l'enregistrement seulement.
+  late final _shockDetector = ShockDetector(
+    onShock: (_) => _protectIncident(shock: true),
+  );
+  StreamSubscription<UserAccelerometerEvent>? _shocks;
+
   @override
   void initState() {
     super.initState();
@@ -63,11 +72,24 @@ class _RecorderPageState extends State<RecorderPage>
     // Le téléphone est posé en paysage sur son support de pare-brise.
     SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft]);
     _prepare();
+    _shocks =
+        userAccelerometerEventStream(
+          samplingPeriod: SensorInterval.gameInterval,
+        ).listen(
+          (e) {
+            if (_recorder?.state.value.recording ?? false) {
+              _shockDetector.add(e.x, e.y, e.z, DateTime.now().toUtc());
+            }
+          },
+          // Téléphone sans accéléromètre : seul le bouton reste disponible.
+          onError: (Object _) {},
+        );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _shocks?.cancel();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     _enqueue(_release);
     super.dispose();
@@ -268,22 +290,24 @@ class _RecorderPageState extends State<RecorderPage>
     }
   }
 
-  Future<void> _protectIncident() async {
+  Future<void> _protectIncident({bool shock = false}) async {
     await _retention?.protectIncident(DateTime.now().toUtc());
     if (!mounted) return;
+    if (shock) HapticFeedback.heavyImpact();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: Color(0xFFFFF4E5),
+        backgroundColor: const Color(0xFFFFF4E5),
         content: Row(
           children: [
-            Icon(Icons.verified_user_outlined, color: Palette.amber),
-            SizedBox(width: 10),
+            const Icon(Icons.verified_user_outlined, color: Palette.amber),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Incident protégé : la minute précédente et les 30 secondes suivantes '
-                'ne seront pas effacées.',
-                style: TextStyle(
+                '${shock ? 'Choc détecté. ' : ''}Séquence sauvegardée : la '
+                'minute précédente et les 30 secondes suivantes ne seront pas '
+                'effacées.',
+                style: const TextStyle(
                   color: Palette.warnFg,
                   fontWeight: FontWeight.w500,
                 ),
@@ -295,7 +319,7 @@ class _RecorderPageState extends State<RecorderPage>
     );
   }
 
-  /// Propose les incidents protégés et les cinq dernières minutes.
+  /// Propose les séquences sauvegardées et les cinq dernières minutes.
   Future<void> _chooseExport() async {
     final store = _store;
     if (store == null) return;
@@ -320,8 +344,9 @@ class _RecorderPageState extends State<RecorderPage>
               ListTile(
                 leading: const Icon(Icons.shield),
                 title: Text(
-                  'Incident du ${_clock(w.start.add(const Duration(seconds: 60)))}',
+                  'Séquence de ${_clock(w.start.add(const Duration(seconds: 60)))}',
                 ),
+                onTap: () => Navigator.pop(context, w),
               ),
             ListTile(
               leading: const Icon(Icons.history),
@@ -541,7 +566,16 @@ class _Panel extends StatelessWidget {
               ),
             ),
             icon: const Icon(Icons.shield_outlined),
-            label: const Text('Protéger un incident'),
+            label: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Sauvegarder cette séquence'),
+                Text(
+                  '1 min avant, 30 s après',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           FilledButton.icon(

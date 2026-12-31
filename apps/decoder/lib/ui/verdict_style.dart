@@ -47,7 +47,7 @@ extension VerdictStyle on Verdict {
 
 extension AlertStyle on Alert {
   String get label => switch (this) {
-    Alert.lateDelivery => 'Envoi tardif',
+    Alert.lateDelivery => 'Envoi différé',
     Alert.missingPrevious => 'Segment précédent manquant',
   };
 }
