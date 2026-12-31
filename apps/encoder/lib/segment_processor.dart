@@ -29,6 +29,7 @@ class SegmentProcessor {
     required String segmentHash,
     required DateTime startedAt,
     required DateTime endedAt,
+    List<String>? secondHashes,
   }) async {
     final last = await store.lastFingerprint();
 
@@ -38,11 +39,13 @@ class SegmentProcessor {
             segmentHash: segmentHash,
             startedAt: startedAt,
             endedAt: endedAt,
+            secondHashes: secondHashes,
           )
         : last.next(
             segmentHash: segmentHash,
             startedAt: startedAt,
             endedAt: endedAt,
+            secondHashes: secondHashes,
           );
 
     await store.recordSegment(fp);

@@ -177,17 +177,19 @@ class DashcamRecorder {
     DateTime end,
   ) async {
     try {
-      // Hachage dans un isolate, pour que l'aperçu de la caméra ne se fige pas.
+      // Hachage dans un isolate, pour que l'aperçu de la caméra ne se fige pas :
+      // le fichier entier, puis le contenu de chaque seconde (image et son).
       final watch = Stopwatch()..start();
-      final hash = await Isolate.run(
-        () => sha256OfStream(File(path).openRead()),
+      final digests = await Isolate.run(
+        () async => segmentDigests(await File(path).readAsBytes()),
       );
       final hashTime = watch.elapsed;
 
       final fp = await processor.record(
-        segmentHash: hash,
+        segmentHash: digests.fileHash,
         startedAt: start,
         endedAt: end,
+        secondHashes: digests.secondHashes,
       );
       final name = SegmentName(deviceId: fp.deviceId, seq: fp.seq).fileName;
       await _move(path, p.join(segmentsDir.path, name));

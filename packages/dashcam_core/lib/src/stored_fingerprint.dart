@@ -10,6 +10,7 @@ class StoredFingerprint {
     required this.endedAt,
     required this.receivedAt,
     required this.frozen,
+    this.secondHashes,
   });
 
   /// Construit l'objet à partir d'une ligne renvoyée par Supabase.
@@ -22,6 +23,7 @@ class StoredFingerprint {
         endedAt: DateTime.parse(row['ended_at'] as String),
         receivedAt: DateTime.parse(row['received_at'] as String),
         frozen: row['frozen'] as bool,
+        secondHashes: (row['second_hashes'] as List?)?.cast<String>(),
       );
 
   final String deviceId;
@@ -32,6 +34,9 @@ class StoredFingerprint {
   final DateTime endedAt;
   final DateTime receivedAt;
   final bool frozen;
+
+  /// Empreinte du contenu de chaque seconde (image et son), si l'encodeur l'a envoyée.
+  final List<String>? secondHashes;
 
   /// Délai entre la fin du segment (horloge du téléphone) et sa réception
   /// (horloge du serveur). Inclut le décalage d'horloge du téléphone.

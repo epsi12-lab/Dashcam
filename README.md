@@ -158,10 +158,10 @@ dart run bin/demo_segments.dart --count 5 --out demo_late --late  # dernier envo
 
 | Partie | Commande | Tests | Contenu |
 | --- | --- | --- | --- |
-| Code commun | `cd packages/dashcam_core && dart test` | 40 | Hachage, nommage, verdicts, période filmée |
+| Code commun | `cd packages/dashcam_core && dart test` | 59 | Hachage, empreintes par seconde, nommage, verdicts, localisation d'une modification |
 | PreuvCam | `cd apps/encoder && flutter test --exclude-tags integration` | 48 | File locale, envoi, rétention, export, période d'export, mot de passe, détection de choc |
 | PreuvCam Assureur | `cd apps/decoder && flutter test --exclude-tags integration` | 12 | Service de vérification, création d'un conducteur |
-| Base | `sb test db` | 33 | Contraintes, droits d'accès, purge, premier mot de passe (pgTAP) |
+| Base | `sb test db` | 38 | Contraintes, droits d'accès, purge, premier mot de passe, empreintes par seconde (pgTAP) |
 | Fonction `create-driver` | `deno test supabase/functions/create-driver` | 3 | Mot de passe temporaire, adresse email |
 
 Chaque application a aussi 6 tests d'intégration, dans `test/integration/`, étiquetés `integration`. Ils nécessitent la pile locale démarrée et se lancent avec `flutter test --tags integration`.
@@ -242,6 +242,8 @@ Le dossier `docs/` contient le schéma de la base de données (source PlantUML e
 Chaque table a la RLS activée, et les droits sont accordés colonne par colonne. Un conducteur n'insère que ses propres empreintes et ne peut pas fixer l'heure de réception, qui est attribuée par le serveur. Un agent ne voit que les téléphones et les empreintes de sa compagnie, y compris par le canal temps réel. Aucun rôle applicatif ne peut supprimer une empreinte, et le gel d'une empreinte par l'assureur est irréversible. Les empreintes non gelées sont purgées après 30 jours par une tâche `pg_cron`. Un agent crée les comptes conducteurs de sa compagnie depuis PreuvCam Assureur : l'Edge Function `create-driver` vérifie son jeton et son rôle, seule à détenir la clé secrète, et génère un mot de passe temporaire affiché une seule fois. Le conducteur doit le remplacer à sa première connexion ; l'obligation n'est levée que par la base, quand le mot de passe change réellement.
 
 ## Limites connues et évolutions
+
+Chaque empreinte porte aussi l'empreinte du contenu de chaque seconde, image et son, lue dans la table des échantillons du MP4 sans décoder la vidéo. Quand un fichier est « Modifié », le décodeur distingue ainsi une retouche localisée (avec l'heure filmée des secondes touchées), une vidéo coupée, une vidéo réencodée, et un simple changement des métadonnées du conteneur. Il ne dit pas ce qui a été changé dans l'image : seule une analyse des images décodées le permettrait.
 
 L'enregistrement s'arrête quand PreuvCam passe en arrière-plan : filmer en arrière-plan demanderait un service Android de premier plan. Une capture d'écran ou l'ouverture du volet de notifications ferme le segment en cours, puis l'enregistrement reprend seul. Après une absence de plus de 15 secondes, il faut toucher « Démarrer ». Environ une demi-seconde est perdue entre deux segments. Le débit vidéo est imposé par le profil du constructeur du téléphone, d'où un quota de 2 Go pour les vidéos locales. Un choc de plus de 25 m/s² (environ 2,5 g), mesuré par l'accéléromètre pendant l'enregistrement, sauvegarde la séquence comme le bouton ; ce seuil reste à calibrer sur route, et un téléphone mal fixé peut déclencher une sauvegarde à tort.
 

@@ -418,6 +418,31 @@ String? _period(SegmentResult r) {
   return '${t(start)} à ${t(end)}';
 }
 
+/// Explication du verdict, complétée par l'heure filmée des secondes
+/// modifiées quand la modification est localisée.
+String _reasonText(SegmentResult r) {
+  final start = r.startedAt;
+  if (start == null || r.changedSeconds.isEmpty) return r.reason;
+  String t(int second) {
+    final l = start.add(Duration(seconds: second)).toLocal();
+    return '${_two(l.hour)}:${_two(l.minute)}:${_two(l.second)}';
+  }
+
+  final sorted = [...r.changedSeconds]..sort();
+  final ranges = <String>[];
+  var first = sorted.first;
+  var last = first;
+  for (final s in [...sorted.skip(1), -2]) {
+    if (s == last + 1) {
+      last = s;
+      continue;
+    }
+    ranges.add('${t(first)} à ${t(last + 1)}');
+    first = last = s;
+  }
+  return '${r.reason} Heure filmée concernée : ${ranges.join(', ')}.';
+}
+
 Future<void> _openVideo(
   BuildContext context,
   SegmentResult r,
@@ -548,7 +573,10 @@ class _ResultsTable extends StatelessWidget {
       DataCell(
         SizedBox(
           width: 420,
-          child: Text(r.reason, style: const TextStyle(color: Palette.body)),
+          child: Text(
+            _reasonText(r),
+            style: const TextStyle(color: Palette.body),
+          ),
         ),
       ),
       DataCell(
@@ -645,7 +673,7 @@ class _ResultCards extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            r.reason,
+            _reasonText(r),
             style: const TextStyle(
               fontSize: 13,
               height: 1.45,

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dashcam_core/dashcam_core.dart';
 
@@ -33,13 +34,20 @@ class VerificationService {
     List<PickedSegment> files, {
     void Function(int done, int total)? onProgress,
   }) async {
-    // 1. Hachage, un fichier après l'autre.
+    // 1. Hachage, un fichier après l'autre : le fichier entier, puis le
+    //    contenu de chaque seconde (image et son) pour localiser une modification.
     final provided = <ProvidedSegment>[];
     for (final file in files) {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in file.content) {
+        bytes.add(chunk);
+      }
+      final digests = segmentDigests(bytes.takeBytes());
       provided.add(
         ProvidedSegment(
           fileName: file.fileName,
-          computedHash: await sha256OfStream(file.content),
+          computedHash: digests.fileHash,
+          computedSecondHashes: digests.secondHashes,
         ),
       );
       onProgress?.call(provided.length, files.length);
