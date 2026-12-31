@@ -47,11 +47,16 @@ Deno.serve(async (req) => {
   if (authError || !caller.user) return reply({ error: 'unauthorized' }, 401);
 
   // 2. ... et c'est un agent : le conducteur est créé dans sa compagnie.
-  const { data: agent } = await admin
+  const { data: agent, error: profileReadError } = await admin
     .from('profiles')
     .select('role, insurer_id')
     .eq('id', caller.user.id)
     .maybeSingle();
+  if (profileReadError) {
+    // Erreur de la base (droits, réseau) : ce n'est pas un refus de rôle.
+    console.error('lecture du profil', profileReadError.message);
+    return reply({ error: 'create_failed' }, 500);
+  }
   if (agent?.role !== 'agent') return reply({ error: 'forbidden' }, 403);
 
   let email: string | null;
@@ -69,6 +74,7 @@ Deno.serve(async (req) => {
     email_confirm: true,
   });
   if (createError || !created.user) {
+    console.error('création du compte', createError?.message);
     const exists = createError?.code === 'email_exists' || createError?.status === 422;
     return reply({ error: exists ? 'email_exists' : 'create_failed' }, exists ? 409 : 500);
   }
@@ -81,6 +87,7 @@ Deno.serve(async (req) => {
   });
   if (profileError) {
     // Pas de compte sans profil : il serait inutilisable.
+    console.error('création du profil', profileError.message);
     await admin.auth.admin.deleteUser(created.user.id);
     return reply({ error: 'create_failed' }, 500);
   }
